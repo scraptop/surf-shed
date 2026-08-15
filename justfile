@@ -1,5 +1,8 @@
 export COMPOSE_FILE := "docker-compose.local.yml"
 
+# Free space (MiB) the server must still have left after a deploy.
+deploy_headroom_mb := "1024"
+
 ## Just does not yet manage signals for subprocesses reliably, which can lead to unexpected behavior.
 ## Exercise caution before expanding its usage in production environments.
 ## For more information, see https://github.com/casey/just/issues/2473 .
@@ -39,13 +42,13 @@ manage +args:
 
 # digitalocean server stuff
 remote-root-cmd *args:
-  ssh -i /home/sam/.ssh/surfshed/surfshed root@64.226.71.127:{{args}}
+  ssh -i /home/sam/.ssh/surfshed/surfshed root@64.226.71.127 {{args}}
 
 remote-root-login:
   ssh -i /home/sam/.ssh/surfshed/surfshed root@64.226.71.127
 
 remote-surfshed-cmd *args:
-  ssh -i /home/sam/.ssh/surfshed/surfshed surfshed@64.226.71.127:{{args}}
+  ssh -i /home/sam/.ssh/surfshed/surfshed surfshed@64.226.71.127 {{args}}
 
 remote-surfshed-login:
   ssh -i /home/sam/.ssh/surfshed/surfshed surfshed@64.226.71.127
@@ -59,9 +62,50 @@ prod-build:
     @echo "Building production images..."
     @docker compose -f docker-compose.production.yml build
 
-# deploy: Build, save, and sync production images to the server.
-deploy: prod-build docker-save-all rsync-pwd
-    @echo "Done. Log in to the server and run: just -f server.just load && just -f server.just up"
+# check-remote-disk: Fail unless the server can receive and load the image bundle.
+check-remote-disk:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    # Sized against the real bundle, so this must run after docker-save-all.
+    bundle="docker_prod_bundle.tar"
+    if [ ! -f "$bundle" ]; then
+      echo "check-remote-disk: no $bundle here - run 'just docker-save-all' first." >&2
+      exit 1
+    fi
+
+    bundle_kb=$(du -k "$bundle" | cut -f1)
+    # rsync stores the bundle once, 'docker load' unpacks it again, and the
+    # images it replaces stay on disk until they are pruned.
+    needed_kb=$(( bundle_kb * 2 + {{deploy_headroom_mb}} * 1024 ))
+
+    # Check the filesystem the bundle lands on and the one docker unpacks into.
+    # On a single-volume droplet they are the same and the min is right anyway.
+    # /var/lib stands in for /var/lib/docker, which surfshed cannot stat.
+    free_kb=$(ssh -i /home/sam/.ssh/surfshed/surfshed surfshed@64.226.71.127 \
+      "df -Pk /home/surfshed /var/lib | tail -n +2" | tr -s ' ' | cut -d' ' -f4 | sort -n | head -1)
+
+    if [ -z "$free_kb" ]; then
+      echo "check-remote-disk: could not read free space off the server - refusing to deploy blind." >&2
+      exit 1
+    fi
+
+    echo "bundle $(( bundle_kb / 1024 )) MiB, need $(( needed_kb / 1024 )) MiB free, server has $(( free_kb / 1024 )) MiB"
+
+    if [ "$free_kb" -lt "$needed_kb" ]; then
+      echo "check-remote-disk: not enough room on the server - nothing was uploaded." >&2
+      echo "Free some up, e.g: just remote-surfshed-cmd docker image prune -a" >&2
+      exit 1
+    fi
+    echo "check-remote-disk: ok"
+
+# deploy: Build, check the server has room, and ship production images.
+deploy: prod-build docker-save-all check-remote-disk rsync-pwd
+    @echo "Shipped. Now run: just deploy-restart"
+
+# deploy-restart: Load the shipped images and restart production.
+deploy-restart:
+    @ssh -i /home/sam/.ssh/surfshed/surfshed surfshed@64.226.71.127 'cd cookiecutter-server && just -f server.just load && just -f server.just up'
 
 # build docker locally and save to tar
 docker-save-all:

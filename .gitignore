@@ -276,3 +276,8 @@ surf_shed/media/
 .envs/*
 !.envs/.local/*
 !.envs/.local
+
+# Image bundles written by the docker-save-* recipes and shipped by rsync-pwd.
+docker_prod_bundle.tar
+docker_django.tar
+docker_traefik.tar

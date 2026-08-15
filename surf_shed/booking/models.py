@@ -7,6 +7,18 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 
+class BookingItemQuerySet(models.QuerySet):
+    """Customer-facing filters for :class:`BookingItem`."""
+
+    def visible(self):
+        """Boards that may be shown to a customer at all."""
+        return self.exclude(item_state=self.model.State.IS_NO_MORE)
+
+    def bookable(self):
+        """Boards a customer is allowed to book."""
+        return self.filter(item_state=self.model.State.BOOKABLE)
+
+
 class BookingItem(models.Model):
     class State(models.IntegerChoices):
         BOOKABLE = 1, "BOOKABLE"
@@ -34,8 +46,27 @@ class BookingItem(models.Model):
     )
     item_size_liter = models.PositiveIntegerField(default=0)
 
+    objects = BookingItemQuerySet.as_manager()
+
     def __str__(self):
         return self.item_name
+
+    @property
+    def is_bookable(self):
+        return self.item_state == self.State.BOOKABLE
+
+    @property
+    def state_badge(self):
+        """Swedish label for a listed-but-unselectable board, else None."""
+        return STATE_BADGES.get(self.item_state)
+
+
+# Display wording only. NEED_REPAIR is misnamed in the enum - it means the board
+# is currently under repair - and is corrected here rather than with a migration.
+STATE_BADGES: dict[int, str] = {
+    BookingItem.State.BROKEN: "Trasig",
+    BookingItem.State.NEED_REPAIR: "Under reparation",
+}
 
 
 class BookingRecord(models.Model):

@@ -16,7 +16,7 @@ from surf_shed.booking.models import BookingRecord
 
 def new_booking(request):
     """Index view for Boka/ new booking."""
-    boards = BookingItem.objects.all().order_by("id")  # type: ignore[attr-defined]
+    boards = BookingItem.objects.visible().order_by("id")  # type: ignore[attr-defined]
 
     context = {
         "boards": boards,
@@ -25,7 +25,7 @@ def new_booking(request):
 
 
 def index(request):
-    boards = BookingItem.objects.all().order_by("id")  # type: ignore[attr-defined]
+    boards = BookingItem.objects.visible().order_by("id")  # type: ignore[attr-defined]
 
     context = {
         "boards": boards,
@@ -98,6 +98,11 @@ def do_booking(request):
     # Do booking
     try:
         item = ic(BookingItem.objects.get(pk=request.POST.get("board_id")))  # type: ignore[attr-defined]
+
+        if not item.is_bookable:
+            context = {"error_message": "Brädan är inte bokningsbar."}
+            return render(request, "booking/partial/on_booking_confirm.html", context)
+
         time_start = int(request.POST.get("time_data"))
         time_end = ic(int(request.POST.get("time_data_end")))
         time_end = time_end + 1
@@ -190,6 +195,11 @@ def update_time_and_date_select(request):
     end_date = today + timedelta(days=nr_of_days_ahead - 1)
 
     item = ic(BookingItem.objects.get(pk=request.POST.get("board_id")))  # type: ignore[attr-defined]
+
+    # A disabled button is only a hint; refuse the raw POST too.
+    if not item.is_bookable:
+        return HttpResponse(status=400)
+
     bookings = BookingRecord.objects.filter(
         date__gte=today,
         date__lte=end_date,

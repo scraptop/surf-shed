@@ -30,17 +30,28 @@
 </script>
 <div class="d-grid gap-2">
   {% for board in boards %}
-    <button class="btn btn-lg btn-primary"
-            type="button"
-            hx-post="update_time_and_date_select/"
-            hx-trigger="click"
-            hx-target="#updateElement"
-            hx-include="[id='{{ board.item_name }}'], [id='{{ board.id }}']"
-            onclick="click: changeButtonClass(this)">
-      {{ board.item_name }}
-      <input id="{{ board.item_name }}" name="board_name" value="{{ board.item_name }}" type="hidden"/ />
-      <input id="{{ board.id }}" name="board_id" value="{{ board.id }}" type="hidden"/ />
-    </button>
+    {% if board.is_bookable %}
+      <button class="btn btn-lg btn-primary"
+              type="button"
+              hx-post="update_time_and_date_select/"
+              hx-trigger="click"
+              hx-target="#updateElement"
+              hx-include="[id='{{ board.item_name }}'], [id='{{ board.id }}']"
+              onclick="click: changeButtonClass(this)">
+        {{ board.item_name }}
+        <input id="{{ board.item_name }}" name="board_name" value="{{ board.item_name }}" type="hidden"/ />
+        <input id="{{ board.id }}" name="board_id" value="{{ board.id }}" type="hidden"/ />
+      </button>
+    {% else %}
+      {# No hx-* and no hidden inputs: hx-include targets those ids, and a dead id here would be a trap. #}
+      <button type="button"
+              class="btn btn-lg btn-secondary disabled"
+              disabled
+              aria-disabled="true">
+        {{ board.item_name }}
+        <span class="badge text-bg-light ms-2">{{ board.state_badge }}</span>
+      </button>
+    {% endif %}
   {% endfor %}
   <!-- end boards -->
 </div>
